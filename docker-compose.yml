@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:16
+    container_name: reviewer_db
+    environment:
+      POSTGRES_USER: reviewer
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: reviewer_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reviewer -d reviewer_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: reviewer_backend
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg2://reviewer:devpassword@db:5432/reviewer_db
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
