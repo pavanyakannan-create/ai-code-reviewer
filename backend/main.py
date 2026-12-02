@@ -1,20 +1,19 @@
 
-from fastapi import FastAPI, Depends, HTTPException
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
-from database import Base, engine, get_db
 import models
-from graph import app_graph
 from auth import (
+    create_access_token,
+    decode_access_token,
     hash_password,
     verify_password,
-    create_access_token,
-    decode_access_token
 )
-
+from database import Base, engine, get_db
+from graph import app_graph
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
