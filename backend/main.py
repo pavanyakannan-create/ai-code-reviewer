@@ -83,9 +83,30 @@ class UserCreate(BaseModel):
 # Health Check
 # -------------------------
 
+# -------------------------
+# Health Checks
+# -------------------------
+
+
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/health/db")
+def health_check_db(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable"
+        )
+
+    return {
+        "status": "ok",
+        "database": "reachable"
+    }
 
 
 # -------------------------
