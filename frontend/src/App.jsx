@@ -7,7 +7,7 @@ import { java } from '@codemirror/lang-java'
 import { cpp } from '@codemirror/lang-cpp'
 import ReactMarkdown from 'react-markdown'
 
-
+const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 const LANGUAGES = [
   'Python',
   'JavaScript',
@@ -119,7 +119,7 @@ function App() {
     try {
 
       const response = await fetch(
-        'http://127.0.0.1:8000/login',
+        `${API_URL}/login`,
         {
           method: 'POST',
 
@@ -184,7 +184,7 @@ function App() {
     try {
 
       const response = await fetch(
-        'http://127.0.0.1:8000/signup',
+        `${API_URL}/signup`,
         {
           method: 'POST',
 
@@ -254,7 +254,7 @@ function App() {
     const token = localStorage.getItem('access_token')
 
     const response = await fetch(
-      'http://127.0.0.1:8000/review',
+      `${API_URL}/review`,
       {
         method: 'POST',
         headers: {
@@ -304,7 +304,7 @@ function App() {
       )
 
       const response = await fetch(
-        'http://127.0.0.1:8000/reviews',
+        `${API_URL}/reviews`,
         {
           method: 'GET',
 
