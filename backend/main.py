@@ -1,4 +1,6 @@
 import os
+import time
+from collections import defaultdict, deque
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -75,7 +77,23 @@ def get_current_user(
 
     return user
 
+# Simple per-user rate limit for /review (in memory, fine for a single instance)
+REVIEW_LIMIT = 5
+REVIEW_WINDOW_SECONDS = 60
+_review_calls = defaultdict(deque)
 
+
+def check_review_rate_limit(user_id: int) -> None:
+    now = time.monotonic()
+    calls = _review_calls[user_id]
+    while calls and now - calls[0] > REVIEW_WINDOW_SECONDS:
+        calls.popleft()
+    if len(calls) >= REVIEW_LIMIT:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many reviews. Please wait a minute and try again.",
+        )
+    calls.append(now)
 # Request model for code review
 class CodeInput(BaseModel):
     code: str
@@ -181,6 +199,7 @@ def review_code(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
+    check_review_rate_limit(current_user.id)
     result = app_graph.invoke({
         "code": input.code,
         "language": input.language,

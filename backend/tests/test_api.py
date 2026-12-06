@@ -63,3 +63,11 @@ def test_history_shows_only_own_reviews(client):
 
     assert len(client.get("/reviews", headers=alice).json()) == 1
     assert client.get("/reviews", headers=bob).json() == []
+    
+def test_review_rate_limit(client):
+    headers = auth_header(client)
+    for _ in range(5):
+        response = client.post("/review", json=review_payload(), headers=headers)
+        assert response.status_code == 200
+    response = client.post("/review", json=review_payload(), headers=headers)
+    assert response.status_code == 429

@@ -25,6 +25,7 @@ class FakeGraph:
 def fresh_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    main._review_calls.clear()
     yield
 
 
@@ -32,3 +33,4 @@ def fresh_db():
 def client(monkeypatch):
     monkeypatch.setattr(main, "app_graph", FakeGraph())
     return TestClient(main.app)
+
