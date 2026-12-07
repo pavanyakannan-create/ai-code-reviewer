@@ -16,7 +16,7 @@ from auth import (
     verify_password,
 )
 from database import Base, engine, get_db
-from graph import app_graph
+from graph import app_graph, chat_graph
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
@@ -99,6 +99,9 @@ class CodeInput(BaseModel):
     code: str
     language: str
 
+# Request model for chat messages
+class ChatInput(BaseModel):
+    message: str
 
 # Request model for signup/login
 class UserCreate(BaseModel):
@@ -250,3 +253,84 @@ def get_reviews(
         for review in reviews
     ]
 
+# -------------------------
+# Conversational follow-ups
+# -------------------------
+
+MAX_HISTORY_MESSAGES = 10
+MAX_MESSAGE_LENGTH = 2000
+
+
+def get_owned_review(db: Session, review_id: int, user: models.User) -> models.Review:
+    review = (
+        db.query(models.Review)
+        .filter(models.Review.id == review_id, models.Review.user_id == user.id)
+        .first()
+    )
+    if review is None:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return review
+
+
+@app.post("/reviews/{review_id}/chat")
+def chat_about_review(
+    review_id: int,
+    body: ChatInput,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    review = get_owned_review(db, review_id, current_user)
+
+    question = body.message.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    if len(question) > MAX_MESSAGE_LENGTH:
+        raise HTTPException(status_code=400, detail="Message is too long")
+
+    check_review_rate_limit(current_user.id)
+
+    recent = (
+        db.query(models.ChatMessage)
+        .filter(models.ChatMessage.review_id == review.id)
+        .order_by(models.ChatMessage.id.desc())
+        .limit(MAX_HISTORY_MESSAGES)
+        .all()
+    )
+    history = [{"role": m.role, "content": m.content} for m in reversed(recent)]
+
+    result = chat_graph.invoke({
+        "code": review.code_snippet,
+        "review": review.review_result or "",
+        "history": history,
+        "question": question,
+        "answer": ""
+    })
+    answer = result["answer"]
+
+    db.add(models.ChatMessage(
+        review_id=review.id, user_id=current_user.id, role="user", content=question
+    ))
+    db.add(models.ChatMessage(
+        review_id=review.id, user_id=current_user.id, role="assistant", content=answer
+    ))
+    db.commit()
+
+    return {"answer": answer}
+
+
+@app.get("/reviews/{review_id}/messages")
+def get_review_messages(
+    review_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    review = get_owned_review(db, review_id, current_user)
+
+    messages = (
+        db.query(models.ChatMessage)
+        .filter(models.ChatMessage.review_id == review.id)
+        .order_by(models.ChatMessage.id.asc())
+        .all()
+    )
+
+    return [{"id": m.id, "role": m.role, "content": m.content} for m in messages]

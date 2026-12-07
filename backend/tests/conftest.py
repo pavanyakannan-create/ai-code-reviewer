@@ -20,6 +20,14 @@ class FakeGraph:
     def invoke(self, state):
         return {"summary": "Fake review summary"}
 
+class FakeChatGraph:
+    """Stands in for the chat graph and remembers the last input it received."""
+
+    last_state = None
+
+    def invoke(self, state):
+        self.last_state = state
+        return {"answer": f"Fake answer to: {state['question']}"}
 
 @pytest.fixture(autouse=True)
 def fresh_db():
@@ -32,5 +40,5 @@ def fresh_db():
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(main, "app_graph", FakeGraph())
+    monkeypatch.setattr(main, "chat_graph", FakeChatGraph())
     return TestClient(main.app)
-

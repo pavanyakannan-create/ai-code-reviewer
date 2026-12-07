@@ -2,6 +2,7 @@ import os
 from typing import TypedDict
 
 from dotenv import load_dotenv
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 
@@ -76,3 +77,41 @@ graph.add_edge("review_security", "summarize")
 graph.add_edge("summarize", END)
 
 app_graph = graph.compile()
+
+class ChatState(TypedDict):
+    code: str
+    review: str
+    history: list[dict]
+    question: str
+    answer: str
+
+
+def answer_question(state: ChatState) -> ChatState:
+    system = SystemMessage(
+        content=(
+            "You are a helpful code review assistant. The user submitted code and "
+            "received a review. Answer their follow-up questions about the code and "
+            "the review. Be concise. When asked for a fix, show only the relevant "
+            "corrected code. If a question is unrelated to the code or the review, "
+            "politely steer back to it.\n\n"
+            f"CODE:\n{state['code']}\n\n"
+            f"REVIEW SUMMARY:\n{state['review']}"
+        )
+    )
+    messages = [system]
+    for message in state["history"]:
+        if message["role"] == "user":
+            messages.append(HumanMessage(content=message["content"]))
+        else:
+            messages.append(AIMessage(content=message["content"]))
+    messages.append(HumanMessage(content=state["question"]))
+
+    response = llm.invoke(messages)
+    return {"answer": response.content}
+
+
+chat_builder = StateGraph(ChatState)
+chat_builder.add_node("answer_question", answer_question)
+chat_builder.set_entry_point("answer_question")
+chat_builder.add_edge("answer_question", END)
+chat_graph = chat_builder.compile()

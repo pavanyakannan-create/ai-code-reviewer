@@ -1,3 +1,6 @@
+import main
+
+
 def signup(client, username="alice", password="pw12345"):
     return client.post("/signup", json={"username": username, "password": password})
 
@@ -63,7 +66,7 @@ def test_history_shows_only_own_reviews(client):
 
     assert len(client.get("/reviews", headers=alice).json()) == 1
     assert client.get("/reviews", headers=bob).json() == []
-    
+
 def test_review_rate_limit(client):
     headers = auth_header(client)
     for _ in range(5):
@@ -71,3 +74,59 @@ def test_review_rate_limit(client):
         assert response.status_code == 200
     response = client.post("/review", json=review_payload(), headers=headers)
     assert response.status_code == 429
+
+def create_review(client, headers):
+    response = client.post("/review", json=review_payload(), headers=headers)
+    return response.json()["id"]
+
+
+def test_chat_requires_token(client):
+    response = client.post("/reviews/1/chat", json={"message": "hi"})
+    assert response.status_code in (401, 403)
+
+
+def test_chat_returns_answer_and_saves_messages(client):
+    headers = auth_header(client)
+    review_id = create_review(client, headers)
+
+    response = client.post(
+        f"/reviews/{review_id}/chat", json={"message": "Why is this a bug?"}, headers=headers
+    )
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Fake answer to: Why is this a bug?"
+
+    messages = client.get(f"/reviews/{review_id}/messages", headers=headers).json()
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+
+
+def test_chat_on_other_users_review_not_found(client):
+    alice = auth_header(client, "alice")
+    bob = auth_header(client, "bob")
+    review_id = create_review(client, alice)
+
+    response = client.post(
+        f"/reviews/{review_id}/chat", json={"message": "hello"}, headers=bob
+    )
+    assert response.status_code == 404
+
+
+def test_chat_empty_message_rejected(client):
+    headers = auth_header(client)
+    review_id = create_review(client, headers)
+
+    response = client.post(
+        f"/reviews/{review_id}/chat", json={"message": "   "}, headers=headers
+    )
+    assert response.status_code == 400
+
+
+def test_chat_sends_previous_messages_as_history(client):
+    headers = auth_header(client)
+    review_id = create_review(client, headers)
+
+    client.post(f"/reviews/{review_id}/chat", json={"message": "first"}, headers=headers)
+    client.post(f"/reviews/{review_id}/chat", json={"message": "second"}, headers=headers)
+
+    last_state = main.chat_graph.last_state
+    assert last_state["question"] == "second"
+    assert len(last_state["history"]) == 2
