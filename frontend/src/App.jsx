@@ -6,6 +6,7 @@ import { javascript } from '@codemirror/lang-javascript'
 import { java } from '@codemirror/lang-java'
 import { cpp } from '@codemirror/lang-cpp'
 import ReactMarkdown from 'react-markdown'
+import ChatPanel from './ChatPanel'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 const LANGUAGES = [
@@ -94,6 +95,7 @@ function App() {
   const [language, setLanguage] = useState('Python')
   const [summary, setSummary] = useState('')
   const [loading, setLoading] = useState(false)
+  const [reviewId, setReviewId] = useState(null)
 
 
   // =====================================================
@@ -249,7 +251,7 @@ function App() {
   const handleSubmit = async () => {
   setLoading(true)
   setSummary('')
-
+  setReviewId(null)
   try {
     const token = localStorage.getItem('access_token')
 
@@ -278,6 +280,7 @@ function App() {
     }
 
     setSummary(data.summary)
+    setReviewId(data.id)
 
   } catch (error) {
     setSummary(
@@ -745,7 +748,7 @@ function App() {
                     </ReactMarkdown>
 
                   </div>
-
+                  <ChatPanel reviewId={review.id} apiUrl={API_URL} />
                 </div>
 
               ))}
@@ -875,7 +878,9 @@ function App() {
           </div>
 
         )}
-
+     {summary && reviewId && (
+       <ChatPanel key={reviewId} reviewId={reviewId} apiUrl={API_URL} />
+     )}
       </div>
 
     </div>
