@@ -10,7 +10,7 @@ A full-stack web app where users sign up, submit code, and get an AI-generated r
 ## Architecture
 
 <!-- REPLACE the file name below with your diagram image -->
-![Architecture diagram](C:\Users\Pavanya\ai-code-reviewer\docs\architecutre.png)
+![Architecture diagram](docs/architecture.png)
 
 ## Features
 
@@ -94,16 +94,16 @@ pytest -q
 
 
 ### Login
-![Login](C:\Users\Pavanya\ai-code-reviewer\docs\login pg.png)
+![Login](docs/login.png)
 
 ### Review result
-![Review result](C:\Users\Pavanya\ai-code-reviewer\docs\review.png)
+![Review result](docs/review.png)
 
 ### Follow-up chat
-![Follow-up chat](C:\Users\Pavanya\ai-code-reviewer\docs\follow up.png)
+![Follow-up chat](docs/chat.png)
 
 ### History
-![History](C:\Users\Pavanya\ai-code-reviewer\docs\history.png)
+![History](docs/history.png)
 
 ## What I would add next
 
