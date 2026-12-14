@@ -28,6 +28,7 @@ langsmith==0.12.2
 orjson==3.12.0
 ormsgpack==1.12.2
 packaging==26.3
+pgvector==0.5.1
 pydantic==2.13.5
 pydantic_core==2.46.5
 psycopg2-binary==2.9.13

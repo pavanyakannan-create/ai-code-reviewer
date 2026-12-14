@@ -1,4 +1,16 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    Column,
+    Computed,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -36,3 +48,57 @@ class ChatMessage(Base):
     role = Column(String(20), nullable=False)
     content = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+EMBEDDING_DIM = 384
+
+
+class Repository(Base):
+    __tablename__ = "repositories"
+    __table_args__ = (
+        UniqueConstraint("user_id", "url", name="uq_repository_user_url"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    url = Column(String(500), nullable=False)
+    name = Column(String(200), nullable=False)
+    branch = Column(String(100), nullable=True)
+    status = Column(String(20), nullable=False, default="pending")
+    error = Column(Text, nullable=True)
+    file_count = Column(Integer, nullable=False, default=0)
+    chunk_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    indexed_at = Column(DateTime(timezone=True), nullable=True)
+
+    chunks = relationship(
+        "CodeChunk", back_populates="repository", cascade="all, delete-orphan"
+    )
+
+
+class CodeChunk(Base):
+    __tablename__ = "code_chunks"
+    __table_args__ = (
+        Index("ix_code_chunks_search_vector", "search_vector", postgresql_using="gin"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    repository_id = Column(
+        Integer,
+        ForeignKey("repositories.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    file_path = Column(String(500), nullable=False)
+    start_line = Column(Integer, nullable=False)
+    end_line = Column(Integer, nullable=False)
+    content = Column(Text, nullable=False)
+    embedding = Column(Vector(EMBEDDING_DIM), nullable=False)
+    search_vector = Column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', coalesce(file_path, '') || ' ' || coalesce(content, ''))",
+            persisted=True,
+        ),
+    )
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    repository = relationship("Repository", back_populates="chunks")
