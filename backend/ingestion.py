@@ -5,7 +5,6 @@ import zipfile
 from datetime import UTC, datetime
 
 import httpx
-from embeddings import embed_texts
 
 import models
 from chunking import (
@@ -15,6 +14,7 @@ from chunking import (
     should_index,
 )
 from database import SessionLocal
+from embeddings import embed_texts
 
 logger = logging.getLogger(__name__)
 
