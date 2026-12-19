@@ -2,7 +2,7 @@ import os
 import time
 from collections import defaultdict, deque
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
@@ -16,15 +16,34 @@ from auth import (
     hash_password,
     verify_password,
 )
-from database import Base, engine, get_db
+from database import Base, SessionLocal, engine, get_db
 from graph import app_graph, chat_graph
+from ingestion import BRANCH_PATTERN, index_repository, parse_github_url
 
 # Create database tables
 with engine.begin() as conn:
     conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
 Base.metadata.create_all(bind=engine)
 
+def mark_interrupted_repositories() -> None:
+    """Indexing runs in the background, so a restart can leave repositories stuck."""
+    db = SessionLocal()
+    try:
+        db.query(models.Repository).filter(
+            models.Repository.status.in_(["pending", "indexing"])
+        ).update(
+            {
+                "status": "failed",
+                "error": "Indexing was interrupted. Please delete and reconnect the repository.",
+            },
+            synchronize_session=False,
+        )
+        db.commit()
+    finally:
+        db.close()
 
+
+mark_interrupted_repositories()
 # Create FastAPI application
 app = FastAPI()
 
@@ -101,7 +120,10 @@ def check_review_rate_limit(user_id: int) -> None:
 class CodeInput(BaseModel):
     code: str
     language: str
-
+# Request model for connecting a repository
+class RepositoryInput(BaseModel):
+    url: str
+    branch: str | None = None
 # Request model for chat messages
 class ChatInput(BaseModel):
     message: str
@@ -337,3 +359,117 @@ def get_review_messages(
     )
 
     return [{"id": m.id, "role": m.role, "content": m.content} for m in messages]
+
+# -------------------------
+# Repositories (RAG sources)
+# -------------------------
+
+MAX_REPOSITORIES_PER_USER = 3
+
+
+def repository_to_dict(repo: models.Repository) -> dict:
+    return {
+        "id": repo.id,
+        "name": repo.name,
+        "url": repo.url,
+        "branch": repo.branch,
+        "status": repo.status,
+        "error": repo.error,
+        "file_count": repo.file_count,
+        "chunk_count": repo.chunk_count,
+    }
+
+
+def get_owned_repository(
+    db: Session, repo_id: int, user: models.User
+) -> models.Repository:
+    repo = (
+        db.query(models.Repository)
+        .filter(models.Repository.id == repo_id, models.Repository.user_id == user.id)
+        .first()
+    )
+    if repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    return repo
+
+
+@app.post("/repositories")
+def add_repository(
+    body: RepositoryInput,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    try:
+        owner, name = parse_github_url(body.url)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    branch = body.branch.strip() if body.branch else None
+    if branch and not BRANCH_PATTERN.match(branch):
+        raise HTTPException(status_code=400, detail="Invalid branch name")
+
+    url = f"https://github.com/{owner}/{name}"
+
+    existing = (
+        db.query(models.Repository)
+        .filter(models.Repository.user_id == current_user.id)
+        .all()
+    )
+    if any(repo.url == url for repo in existing):
+        raise HTTPException(status_code=400, detail="This repository is already connected")
+    if any(repo.status in ("pending", "indexing") for repo in existing):
+        raise HTTPException(
+            status_code=400,
+            detail="Another repository is still being indexed. Please wait for it to finish.",
+        )
+    if len(existing) >= MAX_REPOSITORIES_PER_USER:
+        raise HTTPException(
+            status_code=400,
+            detail=f"You can connect up to {MAX_REPOSITORIES_PER_USER} repositories. Delete one first.",
+        )
+
+    repo = models.Repository(
+        user_id=current_user.id,
+        url=url,
+        name=f"{owner}/{name}",
+        branch=branch,
+        status="pending",
+    )
+    db.add(repo)
+    db.commit()
+    db.refresh(repo)
+
+    background_tasks.add_task(index_repository, repo.id)
+    return repository_to_dict(repo)
+
+
+@app.get("/repositories")
+def list_repositories(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    repos = (
+        db.query(models.Repository)
+        .filter(models.Repository.user_id == current_user.id)
+        .order_by(models.Repository.id.desc())
+        .all()
+    )
+    return [repository_to_dict(repo) for repo in repos]
+
+
+@app.delete("/repositories/{repo_id}")
+def delete_repository(
+    repo_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    repo = get_owned_repository(db, repo_id, current_user)
+    if repo.status in ("pending", "indexing"):
+        raise HTTPException(
+            status_code=400, detail="This repository is still being indexed"
+        )
+
+    db.delete(repo)
+    db.commit()
+    return {"deleted": True}
