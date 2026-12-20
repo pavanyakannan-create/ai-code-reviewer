@@ -18,7 +18,7 @@ from auth import (
 )
 from database import Base, SessionLocal, engine, get_db
 from embeddings import embed_query
-from graph import app_graph, chat_graph
+from graph import app_graph, chat_graph, rag_graph
 from ingestion import BRANCH_PATTERN, index_repository, parse_github_url
 from retrieval import hybrid_search
 
@@ -130,6 +130,9 @@ class RepositoryInput(BaseModel):
 class SearchInput(BaseModel):
     query: str
     top_k: int = 5
+# Request model for asking a question about a repository
+class AskInput(BaseModel):
+    question: str
 # Request model for chat messages
 class ChatInput(BaseModel):
     message: str
@@ -504,3 +507,34 @@ def search_repository(
     top_k = max(1, min(body.top_k, MAX_TOP_K))
     results = hybrid_search(db, repo.id, query, embed_query(query), top_k)
     return {"results": results}
+
+ASK_TOP_K = 5
+
+
+@app.post("/repositories/{repo_id}/ask")
+def ask_repository(
+    repo_id: int,
+    body: AskInput,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    repo = get_owned_repository(db, repo_id, current_user)
+    if repo.status != "ready":
+        raise HTTPException(status_code=400, detail="This repository is not ready yet")
+
+    question = body.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question cannot be empty")
+    if len(question) > MAX_QUERY_LENGTH:
+        raise HTTPException(status_code=400, detail="Question is too long")
+
+    check_review_rate_limit(current_user.id)
+
+    chunks = hybrid_search(db, repo.id, question, embed_query(question), ASK_TOP_K)
+    result = rag_graph.invoke({
+        "question": question,
+        "chunks": chunks,
+        "answer": "",
+        "sources": []
+    })
+    return {"answer": result["answer"], "sources": result["sources"]}
