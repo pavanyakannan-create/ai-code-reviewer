@@ -17,8 +17,10 @@ from auth import (
     verify_password,
 )
 from database import Base, SessionLocal, engine, get_db
+from embeddings import embed_query
 from graph import app_graph, chat_graph
 from ingestion import BRANCH_PATTERN, index_repository, parse_github_url
+from retrieval import hybrid_search
 
 # Create database tables
 with engine.begin() as conn:
@@ -124,6 +126,10 @@ class CodeInput(BaseModel):
 class RepositoryInput(BaseModel):
     url: str
     branch: str | None = None
+# Request model for searching a repository
+class SearchInput(BaseModel):
+    query: str
+    top_k: int = 5
 # Request model for chat messages
 class ChatInput(BaseModel):
     message: str
@@ -473,3 +479,28 @@ def delete_repository(
     db.delete(repo)
     db.commit()
     return {"deleted": True}
+
+MAX_QUERY_LENGTH = 500
+MAX_TOP_K = 10
+
+
+@app.post("/repositories/{repo_id}/search")
+def search_repository(
+    repo_id: int,
+    body: SearchInput,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    repo = get_owned_repository(db, repo_id, current_user)
+    if repo.status != "ready":
+        raise HTTPException(status_code=400, detail="This repository is not ready yet")
+
+    query = body.query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Query cannot be empty")
+    if len(query) > MAX_QUERY_LENGTH:
+        raise HTTPException(status_code=400, detail="Query is too long")
+
+    top_k = max(1, min(body.top_k, MAX_TOP_K))
+    results = hybrid_search(db, repo.id, query, embed_query(query), top_k)
+    return {"results": results}
