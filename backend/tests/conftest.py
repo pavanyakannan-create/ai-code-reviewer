@@ -29,7 +29,17 @@ class FakeGraph:
     def invoke(self, state):
         return {"summary": "Fake review summary"}
 
+class FakeRagGraph:
+    """Stands in for the RAG graph and remembers the last input it received."""
 
+    last_state = None
+
+    def invoke(self, state):
+        self.last_state = state
+        return {
+            "answer": f"Fake answer to: {state['question']} [1]",
+            "sources": [{"file_path": "auth.py", "start_line": 1, "end_line": 5}],
+        }
 class FakeChatGraph:
     """Stands in for the chat graph and remembers the last input it received."""
 
@@ -52,4 +62,5 @@ def fresh_db():
 def client(monkeypatch):
     monkeypatch.setattr(main, "app_graph", FakeGraph())
     monkeypatch.setattr(main, "chat_graph", FakeChatGraph())
+    monkeypatch.setattr(main, "rag_graph", FakeRagGraph())
     return TestClient(main.app)
