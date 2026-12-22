@@ -207,4 +207,18 @@ def test_ask_shares_the_rate_limit(client, monkeypatch):
         f"/repositories/{repo_id}/ask", json={"question": "login?"}, headers=headers
     )
     assert response.status_code == 429
-    
+
+def test_extract_citation_numbers_reads_several_formats():
+    assert graph.extract_citation_numbers("A [1] and [2, 3].") == [1, 2, 3]
+    assert graph.extract_citation_numbers("A \u30101\u2020L7-L13\u3011 and \u30102\u3011.") == [1, 2]
+    assert graph.extract_citation_numbers("No citations here") == []
+
+
+def test_citations_are_normalised_in_the_answer(monkeypatch):
+    reply = "Created in create_access_token\u30101\u2020L7-L13\u3011."
+    monkeypatch.setattr(graph, "llm", FakeLLM(reply))
+
+    result = run_graph("where is the token created?", CHUNKS)
+
+    assert result["answer"] == "Created in create_access_token[1]."
+    assert result["sources"][0]["file_path"] == "auth.py"

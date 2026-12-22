@@ -139,6 +139,29 @@ def route_after_check(state: AskState) -> str:
 def abstain(state: AskState) -> AskState:
     return {"answer": NO_ANSWER, "sources": []}
 
+# The model may cite as [1], [1, 2], or with full-width brackets and line markers
+CITATION_PATTERN = re.compile(
+    r"[\[\u3010]\s*(\d+(?:\s*,\s*\d+)*)(?:\u2020[^\]\u3011]*)?[\]\u3011]"
+)
+
+
+def _citation_numbers(group: str) -> list[int]:
+    return [int(part) for part in group.split(",")]
+
+
+def extract_citation_numbers(text: str) -> list[int]:
+    numbers = set()
+    for group in CITATION_PATTERN.findall(text):
+        numbers.update(_citation_numbers(group))
+    return sorted(numbers)
+
+
+def normalize_citations(text: str) -> str:
+    """Rewrite every citation style as plain [n] markers."""
+    return CITATION_PATTERN.sub(
+        lambda match: "".join(f"[{n}]" for n in _citation_numbers(match.group(1))),
+        text,
+    )
 
 def generate_answer(state: AskState) -> AskState:
     chunks = state["chunks"]
@@ -160,12 +183,12 @@ def generate_answer(state: AskState) -> AskState:
         )
     )
     response = llm.invoke([system, HumanMessage(content=state["question"])])
-    text = str(response.content).strip()
+    text = normalize_citations(str(response.content).strip())
 
     if INSUFFICIENT_MARKER in text:
         return {"answer": NO_ANSWER, "sources": []}
 
-    cited = sorted({int(number) for number in re.findall(r"\[(\d+)\]", text)})
+    cited = extract_citation_numbers(text)
     sources = [
         {
             "file_path": chunks[number - 1]["file_path"],
