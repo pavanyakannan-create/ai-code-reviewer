@@ -178,3 +178,9 @@ def test_search_caps_top_k(client, monkeypatch):
     )
     assert len(many.json()["results"]) == 10
     assert len(one.json()["results"]) == 1
+
+def test_rrf_weight_lets_one_list_count_for_less():
+    equal = retrieval.reciprocal_rank_fusion([[1, 2], [2, 1]])
+    weighted = retrieval.reciprocal_rank_fusion([[1, 2], [2, 1]], weights=[1.0, 0.1])
+    assert dict(equal)[1] == dict(equal)[2]
+    assert weighted[0][0] == 1
