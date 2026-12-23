@@ -6,14 +6,22 @@ import models
 
 CANDIDATES = 20
 RRF_K = 60
+KEYWORD_WEIGHT = 0.3
 
+def reciprocal_rank_fusion(
+    rankings: list[list[int]],
+    k: int = RRF_K,
+    weights: list[float] | None = None,
+) -> list[tuple[int, float]]:
+    """Merge several ranked lists of ids. An id that ranks well in many lists wins.
 
-def reciprocal_rank_fusion(rankings: list[list[int]], k: int = RRF_K) -> list[tuple[int, float]]:
-    """Merge several ranked lists of ids. An id that ranks well in many lists wins."""
+    Each list can carry a weight, so a noisier list can count for less.
+    """
+    weights = weights or [1.0] * len(rankings)
     scores: dict[int, float] = {}
-    for ranking in rankings:
+    for ranking, weight in zip(rankings, weights):
         for rank, item_id in enumerate(ranking, start=1):
-            scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (k + rank)
+            scores[item_id] = scores.get(item_id, 0.0) + weight / (k + rank)
     return sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
 
 
@@ -55,7 +63,10 @@ def keyword_search(db, repo_id: int, question: str, limit: int = CANDIDATES):
     )
 
 
-def hybrid_search(db, repo_id: int, question: str, query_vector: list[float], top_k: int = 5):
+def hybrid_search(
+    db, repo_id: int, question: str, query_vector: list[float],
+    top_k: int = 5, keyword_weight: float | None = None,
+):
     vector_hits = vector_search(db, repo_id, query_vector)
     keyword_hits = keyword_search(db, repo_id, question)
 
@@ -63,8 +74,10 @@ def hybrid_search(db, repo_id: int, question: str, query_vector: list[float], to
     vector_ids = {chunk.id for chunk in vector_hits}
     keyword_ids = {chunk.id for chunk in keyword_hits}
 
+    weight = KEYWORD_WEIGHT if keyword_weight is None else keyword_weight
     fused = reciprocal_rank_fusion(
-        [[chunk.id for chunk in vector_hits], [chunk.id for chunk in keyword_hits]]
+        [[chunk.id for chunk in vector_hits], [chunk.id for chunk in keyword_hits]],
+        weights=[1.0, weight],
     )
 
     results = []

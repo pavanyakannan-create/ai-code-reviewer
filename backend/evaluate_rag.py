@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import models
+import retrieval
 from database import SessionLocal, engine
 from embeddings import embed_query
 from retrieval import hybrid_search, keyword_search, vector_search
@@ -157,8 +158,13 @@ def main():
         "--answers", action="store_true", help="Also test generated answers (uses Groq)"
     )
     parser.add_argument("--pause", type=float, default=4.0, help="Seconds between Groq calls")
+    parser.add_argument(
+        "--keyword-weight", type=float, default=None,
+        help="Weight of the keyword list in hybrid search (default: the code's value)",
+    )
     args = parser.parse_args()
-
+    if args.keyword_weight is not None:
+        retrieval.KEYWORD_WEIGHT = args.keyword_weight
     questions = load_questions()
     answerable = [q for q in questions if q["expected_files"]]
 
