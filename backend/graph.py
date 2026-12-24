@@ -191,6 +191,7 @@ def generate_answer(state: AskState) -> AskState:
     cited = extract_citation_numbers(text)
     sources = [
         {
+            "number": number,
             "file_path": chunks[number - 1]["file_path"],
             "start_line": chunks[number - 1]["start_line"],
             "end_line": chunks[number - 1]["end_line"],
