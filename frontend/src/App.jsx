@@ -7,6 +7,7 @@ import { java } from '@codemirror/lang-java'
 import { cpp } from '@codemirror/lang-cpp'
 import ReactMarkdown from 'react-markdown'
 import ChatPanel from './ChatPanel'
+import RepositoriesPage from './RepositoriesPage'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 const LANGUAGES = [
@@ -103,6 +104,8 @@ function App() {
   // =====================================================
 
   const [showHistory, setShowHistory] = useState(false)
+  
+  const [showRepos, setShowRepos] = useState(false)
   const [reviews, setReviews] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
 
@@ -356,6 +359,7 @@ function App() {
 
     setIsLoggedIn(false)
     setShowHistory(false)
+    setShowRepos(false)
 
   }
 
@@ -666,6 +670,15 @@ function App() {
   // =====================================================
   // REVIEW HISTORY PAGE
   // =====================================================
+  if (showRepos) {
+    return (
+      <RepositoriesPage
+        apiUrl={API_URL}
+        onBack={() => setShowRepos(false)}
+        onLogout={handleLogout}
+      />
+    )
+  }
 
   if (showHistory) {
 
@@ -780,7 +793,12 @@ function App() {
           <h1 className="text-2xl font-bold">
             AI Code Reviewer
           </h1>
-
+            <button
+              onClick={() => setShowRepos(true)}
+              className="px-4 py-2 bg-gray-700 text-white rounded-lg hover:bg-gray-800"
+            >
+              Repositories
+            </button>
           <div className="flex gap-3">
 
             <button

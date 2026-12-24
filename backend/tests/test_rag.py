@@ -99,7 +99,7 @@ def test_answer_returns_only_cited_sources(monkeypatch):
     result = run_graph("where is the token created?", CHUNKS)
 
     assert result["sources"] == [
-        {"file_path": "auth.py", "start_line": 10, "end_line": 20}
+        {"number": 1, "file_path": "auth.py", "start_line": 10, "end_line": 20}
     ]
 
 
