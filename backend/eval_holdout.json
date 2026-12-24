@@ -1,0 +1,10 @@
+[
+  {"question": "How is the JWT secret key loaded?", "expected_files": ["backend/auth.py"]},
+  {"question": "What happens when someone signs up with a username that already exists?", "expected_files": ["backend/main.py"]},
+  {"question": "How are review results stored for each user?", "expected_files": ["backend/main.py", "backend/models.py"]},
+  {"question": "How are the model's citations turned into file paths and line ranges?", "expected_files": ["backend/graph.py"]},
+  {"question": "How does the app stop users from reading each other's reviews?", "expected_files": ["backend/main.py"]},
+  {"question": "What happens when a repository fails to index?", "expected_files": ["backend/ingestion.py", "backend/main.py"]},
+  {"question": "How are the vector tables created at startup?", "expected_files": ["backend/main.py", "backend/models.py"]},
+  {"question": "Where does the frontend keep the login token?", "expected_files": ["frontend/src/App.jsx"]}
+]

@@ -162,10 +162,13 @@ def main():
         "--keyword-weight", type=float, default=None,
         help="Weight of the keyword list in hybrid search (default: the code's value)",
     )
+    parser.add_argument(
+        "--questions", default=str(QUESTIONS_FILE), help="Path to the question file"
+    )
     args = parser.parse_args()
     if args.keyword_weight is not None:
         retrieval.KEYWORD_WEIGHT = args.keyword_weight
-    questions = load_questions()
+    questions = load_questions(args.questions)
     answerable = [q for q in questions if q["expected_files"]]
 
     db = SessionLocal()

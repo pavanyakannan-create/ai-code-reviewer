@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import evaluate_rag
 
 
@@ -23,3 +25,11 @@ def test_question_file_is_valid():
     assert any(q["expected_files"] for q in questions)
     assert any(not q["expected_files"] for q in questions)
     assert len({q["question"] for q in questions}) == len(questions)
+
+def test_holdout_file_is_valid_and_separate():
+    path = Path(evaluate_rag.__file__).parent / "eval_holdout.json"
+    holdout = evaluate_rag.load_questions(path)
+    assert len(holdout) >= 8
+    assert all(q["expected_files"] for q in holdout)
+    main_questions = {q["question"] for q in evaluate_rag.load_questions()}
+    assert not main_questions & {q["question"] for q in holdout}
