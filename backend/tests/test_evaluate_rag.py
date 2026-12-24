@@ -26,7 +26,6 @@ def test_question_file_is_valid():
     assert any(not q["expected_files"] for q in questions)
     assert len({q["question"] for q in questions}) == len(questions)
 
-    
 def test_holdout_file_is_valid_and_separate():
     path = Path(evaluate_rag.__file__).parent / "eval_holdout.json"
     holdout = evaluate_rag.load_questions(path)
