@@ -63,4 +63,5 @@ def client(monkeypatch):
     monkeypatch.setattr(main, "app_graph", FakeGraph())
     monkeypatch.setattr(main, "chat_graph", FakeChatGraph())
     monkeypatch.setattr(main, "rag_graph", FakeRagGraph())
+    monkeypatch.setattr(main, "expand_query", lambda question: question)
     return TestClient(main.app)

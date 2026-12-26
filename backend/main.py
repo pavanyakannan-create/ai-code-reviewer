@@ -4,7 +4,9 @@ from collections import defaultdict, deque
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from groq import RateLimitError
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -18,7 +20,7 @@ from auth import (
 )
 from database import Base, SessionLocal, engine, get_db
 from embeddings import embed_query
-from graph import app_graph, chat_graph, rag_graph
+from graph import app_graph, chat_graph, expand_query, rag_graph
 from ingestion import BRANCH_PATTERN, index_repository, parse_github_url
 from retrieval import hybrid_search
 
@@ -69,6 +71,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.exception_handler(RateLimitError)
+async def handle_llm_rate_limit(request, exc):
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "The free AI quota is used up for now. Please try again later."},
+    )
 
 # JWT authentication
 bearer_scheme = HTTPBearer()
@@ -532,7 +540,8 @@ def ask_repository(
 
     check_review_rate_limit(current_user.id)
 
-    chunks = hybrid_search(db, repo.id, question, embed_query(question), ASK_TOP_K)
+    search_text = expand_query(question)
+    chunks = hybrid_search(db, repo.id, search_text, embed_query(search_text), ASK_TOP_K)
     result = rag_graph.invoke({
         "question": question,
         "chunks": chunks,
