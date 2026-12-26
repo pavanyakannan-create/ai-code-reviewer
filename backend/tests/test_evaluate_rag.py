@@ -33,3 +33,9 @@ def test_holdout_file_is_valid_and_separate():
     assert all(q["expected_files"] for q in holdout)
     main_questions = {q["question"] for q in evaluate_rag.load_questions()}
     assert not main_questions & {q["question"] for q in holdout}
+
+def test_first_chunk_hit_rank_requires_snippet_when_given():
+    chunks = [("main.py", "def signup(): ..."), ("main.py", "def add_repository(): ...")]
+    assert evaluate_rag.first_chunk_hit_rank(chunks, {"main.py"}) == 1
+    assert evaluate_rag.first_chunk_hit_rank(chunks, {"main.py"}, ["def add_repository"]) == 2
+    assert evaluate_rag.first_chunk_hit_rank(chunks, {"main.py"}, ["no such text"]) is None

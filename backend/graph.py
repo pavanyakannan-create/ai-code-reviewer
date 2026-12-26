@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from typing import TypedDict
@@ -215,3 +216,33 @@ rag_builder.add_conditional_edges(
 rag_builder.add_edge("generate_answer", END)
 rag_builder.add_edge("abstain", END)
 rag_graph = rag_builder.compile()
+
+logger = logging.getLogger(__name__)
+
+REWRITE_SYSTEM_PROMPT = (
+    "You turn a developer's question about a code repository into a short search query. "
+    "Write one line of at most 25 words containing the words the code is likely to use: "
+    "function names in snake_case, route paths, file names, library names, and synonyms "
+    "(for example 'connect' may be 'add' or 'register'). "
+    "Output only the search query, with no explanation."
+)
+MAX_REWRITE_CHARS = 200
+
+
+def rewrite_query(question: str) -> str:
+    """Ask the model for code-style search words. Returns "" if the call fails."""
+    try:
+        response = llm.invoke(
+            [SystemMessage(content=REWRITE_SYSTEM_PROMPT), HumanMessage(content=question)]
+        )
+    except Exception:
+        # Search should still work with the original question if the model call fails
+        logger.exception("Query rewrite failed")
+        return ""
+    return " ".join(str(response.content).split())[:MAX_REWRITE_CHARS]
+
+
+def expand_query(question: str) -> str:
+    """The original question plus code-style search words."""
+    rewritten = rewrite_query(question)
+    return f"{question}\n{rewritten}" if rewritten else question

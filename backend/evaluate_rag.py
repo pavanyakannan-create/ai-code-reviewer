@@ -43,29 +43,55 @@ def summarize(ranks):
     return summary
 
 
-def retrieved_files(db, repo_id, question, vector, mode):
+def retrieved_chunks(db, repo_id, question, vector, mode):
+    """Return (file_path, content) for the top chunks of one search mode."""
     if mode == "vector":
-        return [c.file_path for c in vector_search(db, repo_id, vector, TOP_K)]
+        return [(c.file_path, c.content) for c in vector_search(db, repo_id, vector, TOP_K)]
     if mode == "keyword":
-        return [c.file_path for c in keyword_search(db, repo_id, question, TOP_K)]
-    return [r["file_path"] for r in hybrid_search(db, repo_id, question, vector, TOP_K)]
+        return [(c.file_path, c.content) for c in keyword_search(db, repo_id, question, TOP_K)]
+    return [
+        (r["file_path"], r["content"])
+        for r in hybrid_search(db, repo_id, question, vector, TOP_K)
+    ]
 
 
-def evaluate_retrieval(db, repo, answerable, vectors):
+def first_chunk_hit_rank(chunks, expected_files, snippets=()):
+    """1-based rank of the first chunk from an expected file that also holds a required snippet."""
+    for rank, (path, content) in enumerate(chunks, start=1):
+        if path in expected_files and (
+            not snippets or any(snippet in content for snippet in snippets)
+        ):
+            return rank
+    return None
+
+
+def evaluate_retrieval(db, repo, answerable, vectors, queries):
     rows = {}
     misses = []
+    snippet_ranks = {}
     for mode in MODES:
         ranks = []
         for item in answerable:
             question = item["question"]
-            files = retrieved_files(db, repo.id, question, vectors[question], mode)
-            rank = first_hit_rank(files, set(item["expected_files"]))
+            snippets = item.get("expected_snippets", [])
+            chunks = retrieved_chunks(
+                db, repo.id, queries[question], vectors[question], mode
+            )
+            rank = first_chunk_hit_rank(chunks, set(item["expected_files"]), snippets)
             ranks.append(rank)
+            if snippets:
+                snippet_ranks.setdefault(question, {})[mode] = rank
             if mode == "hybrid" and (rank is None or rank > 5):
-                misses.append((question,files))
+                misses.append((question, [path for path, _ in chunks]))
         rows[mode] = summarize(ranks)
-    return rows, misses
 
+    if snippet_ranks:
+        print("\nSnippet questions: rank of the chunk that holds the answer ('-' = not in top 10)")
+        print(f"{'vector':>8}{'keyword':>9}{'hybrid':>8}  question")
+        for question, by_mode in snippet_ranks.items():
+            cells = ["-" if by_mode[m] is None else str(by_mode[m]) for m in MODES]
+            print(f"{cells[0]:>8}{cells[1]:>9}{cells[2]:>8}  {question[:70]}")
+    return rows, misses
 
 def print_retrieval(rows, count):
     print(f"\nRetrieval on {count} answerable questions (rank counts chunks)")
@@ -77,7 +103,7 @@ def print_retrieval(rows, count):
         )
 
 
-def evaluate_answers(db, repo, questions, vectors, pause):
+def evaluate_answers(db, repo, questions, vectors, queries, pause):
     # Imported here so retrieval-only runs do not need a Groq key
     from graph import NO_ANSWER, rag_graph
 
@@ -91,7 +117,7 @@ def evaluate_answers(db, repo, questions, vectors, pause):
     for item in questions:
         question = item["question"]
         expected = set(item["expected_files"])
-        chunks = hybrid_search(db, repo.id, question, vectors[question], 5)
+        chunks = hybrid_search(db, repo.id, queries[question], vectors[question], 5)
         try:
             result = rag_graph.invoke(
                 {"question": question, "chunks": chunks, "answer": "", "sources": []}
@@ -157,17 +183,23 @@ def main():
     parser.add_argument(
         "--answers", action="store_true", help="Also test generated answers (uses Groq)"
     )
+    parser.add_argument(
+        "--rewrite", action="store_true",
+        help="Expand each question with code-style search words (uses Groq)",
+    )
     parser.add_argument("--pause", type=float, default=4.0, help="Seconds between Groq calls")
+    parser.add_argument(
+        "--questions", default=str(QUESTIONS_FILE), help="Path to the question file"
+    )
     parser.add_argument(
         "--keyword-weight", type=float, default=None,
         help="Weight of the keyword list in hybrid search (default: the code's value)",
     )
-    parser.add_argument(
-        "--questions", default=str(QUESTIONS_FILE), help="Path to the question file"
-    )
     args = parser.parse_args()
+
     if args.keyword_weight is not None:
         retrieval.KEYWORD_WEIGHT = args.keyword_weight
+
     questions = load_questions(args.questions)
     answerable = [q for q in questions if q["expected_files"]]
 
@@ -180,7 +212,10 @@ def main():
     )
     if repo is None:
         raise SystemExit(f"No ready repository named {args.repo} in this database.")
-    print(f"Database host: {engine.url.host} | repository id: {repo.id} | chunks: {repo.chunk_count}")
+    print(
+        f"Database host: {engine.url.host} | repository id: {repo.id} | "
+        f"chunks: {repo.chunk_count}"
+    )
 
     indexed = {
         row[0]
@@ -192,9 +227,20 @@ def main():
     if missing:
         print("Warning: these expected files are not in the index:", ", ".join(missing))
 
-    vectors = {q["question"]: embed_query(q["question"]) for q in questions}
+    queries = {q["question"]: q["question"] for q in questions}
+    if args.rewrite:
+        from graph import expand_query
 
-    rows, misses = evaluate_retrieval(db, repo, answerable, vectors)
+        print("\nRewriting questions...")
+        for question in queries:
+            queries[question] = expand_query(question)
+            extra = queries[question][len(question):].strip() or "(rewrite failed)"
+            print(f"  {question[:60]}\n      + {extra}")
+            time.sleep(args.pause)
+
+    vectors = {question: embed_query(text) for question, text in queries.items()}
+
+    rows, misses = evaluate_retrieval(db, repo, answerable, vectors, queries)
     print_retrieval(rows, len(answerable))
     if misses:
         print("\nHybrid search missed (top 5) on:")
@@ -203,9 +249,8 @@ def main():
             print(f"      got: {', '.join(files[:5])}")
 
     if args.answers:
-        evaluate_answers(db, repo, questions, vectors, args.pause)
+        evaluate_answers(db, repo, questions, vectors, queries, args.pause)
     db.close()
-
 
 if __name__ == "__main__":
     main()

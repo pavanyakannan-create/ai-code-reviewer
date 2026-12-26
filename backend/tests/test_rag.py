@@ -1,3 +1,6 @@
+import httpx
+from groq import RateLimitError
+
 import graph
 import main
 import models
@@ -222,3 +225,56 @@ def test_citations_are_normalised_in_the_answer(monkeypatch):
 
     assert result["answer"] == "Created in create_access_token[1]."
     assert result["sources"][0]["file_path"] == "auth.py"
+
+    
+class FailingLLM:
+    def invoke(self, messages):
+        raise RuntimeError("model unavailable")
+
+
+def test_expand_query_appends_the_rewrite(monkeypatch):
+    monkeypatch.setattr(graph, "llm", FakeLLM("add_repository POST /repositories"))
+    assert graph.expand_query("how do I connect a repo?") == (
+        "how do I connect a repo?\nadd_repository POST /repositories"
+    )
+
+
+def test_expand_query_keeps_the_question_when_the_model_fails(monkeypatch):
+    monkeypatch.setattr(graph, "llm", FailingLLM())
+    assert graph.expand_query("how do I connect a repo?") == "how do I connect a repo?"
+
+
+def test_rewrite_is_one_short_line(monkeypatch):
+    monkeypatch.setattr(graph, "llm", FakeLLM("word " * 100 + "\n second line"))
+    rewritten = graph.rewrite_query("question")
+    assert "\n" not in rewritten
+    assert len(rewritten) <= graph.MAX_REWRITE_CHARS
+
+
+def test_ask_searches_with_the_expanded_query(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(main, "expand_query", lambda question: question + "\nextra code words")
+    monkeypatch.setattr(main, "embed_query", lambda text: seen.append(text) or unit(0))
+    headers = auth_header(client)
+    db = SessionLocal()
+    repo_id = make_repo(db).id
+    db.close()
+
+    client.post(f"/repositories/{repo_id}/ask", json={"question": "login?"}, headers=headers)
+
+    assert seen == ["login?\nextra code words"]
+    assert main.rag_graph.last_state["question"] == "login?"
+class RateLimitedGraph:
+    def invoke(self, state):
+        response = httpx.Response(429, request=httpx.Request("POST", "https://api.groq.com"))
+        raise RateLimitError("limit reached", response=response, body=None)
+
+
+def test_llm_rate_limit_returns_a_friendly_429(client, monkeypatch):
+    monkeypatch.setattr(main, "app_graph", RateLimitedGraph())
+    headers = auth_header(client)
+    response = client.post(
+        "/review", json={"code": "x = 1", "language": "python"}, headers=headers
+    )
+    assert response.status_code == 429
+    assert "quota" in response.json()["detail"]
